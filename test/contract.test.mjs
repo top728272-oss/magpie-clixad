@@ -9,7 +9,7 @@ import * as entry from "../index.mjs";
 const { ClixadPlugin, _internal } = entry;
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-const iconSvg = readFileSync(join(root, "icon.svg"), "utf8");
+const iconSvg = readFileSync(join(root, "icon.svg"), "utf8").replace(/\r\n/g, "\n");
 
 test("entry exports only the plugin function and the internal test bag", () => {
   assert.deepEqual(Object.keys(entry).sort(), ["ClixadPlugin", "_internal"]);
