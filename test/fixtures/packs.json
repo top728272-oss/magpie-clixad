@@ -1,0 +1,29 @@
+{
+  "enabled": true,
+  "packs": [
+    {
+      "id": "mini",
+      "label": "Mini",
+      "credits": 280000,
+      "price_usd": 3
+    },
+    {
+      "id": "starter",
+      "label": "Starter",
+      "credits": 500000,
+      "price_usd": 5
+    },
+    {
+      "id": "plus",
+      "label": "Plus",
+      "credits": 1650000,
+      "price_usd": 15
+    },
+    {
+      "id": "pro",
+      "label": "Pro",
+      "credits": 6000000,
+      "price_usd": 50
+    }
+  ]
+}

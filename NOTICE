@@ -1,0 +1,42 @@
+magpie-clixad
+Copyright (c) 2026 magpie-clixad contributors
+
+## Interoperability
+
+This plugin interoperates with the user's own Clixad account through the public Clixad gateway at
+https://clixad.onrender.com and the public account dashboard at https://app.clixad.io. It also reads
+the user's local Clixad CLI sign-in at ~/.clixad/config.json when the user selects that sign-in
+method; it never writes that file. No Clixad CLI or gateway source code is included in this
+repository.
+
+## Credits and ad surface
+
+Every model call made through this plugin spends Clixad credits on the user's account. Magpie does
+not draw the Clixad terminal's Gravity ad, so the plugin always sends X-Clixad-Ad-Surface: none and
+never claims the ad-funded daily free allowance. The free-tier state reported by the wallet is shown
+only as an informational aside marked as not used by Magpie.
+
+## Official logo
+
+The Clixad duck mark in icon.svg and in the Magpie icon is taken from the official favicon at
+https://clixad.io/favicon.svg and is used for provider identification only. The plugin is an
+unofficial integration and is not affiliated with or endorsed by Clixad. The Clixad name and logo
+belong to their respective owner; the Clixad CLI NOTICE states that its Apache-2.0 license does not
+cover the Clixad name or logo.
+
+## magpie plugin specification
+
+The plugin follows the magpie plugin documentation (https://usemagpie.ai/docs/plugins) and is an
+OpenCode v1 style provider plugin.
+
+## Third-party names
+
+"Clixad" and the model names shown in the catalog (GPT, Claude, Gemini, GLM, DeepSeek, Kimi) are
+trademarks or names of their respective owners. Model availability, tier gating and pricing are
+controlled by the Clixad service and can change.
+
+## Data handling
+
+Credentials are sent only to the configured Clixad gateway. Tokens are never logged in plaintext and
+are never redistributed. The plugin keeps no local credential files of its own; sign-ins are stored
+by Magpie in its own plugin-auth.json.

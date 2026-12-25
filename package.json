@@ -1,0 +1,55 @@
+{
+  "name": "magpie-clixad",
+  "version": "0.1.0",
+  "description": "magpie provider plugin: Clixad models on your own account. Every Magpie request spends Clixad credits; premium models are gated by account tier.",
+  "type": "module",
+  "main": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "src",
+    "icon.svg",
+    "README.md",
+    "README.zh-CN.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "magpie",
+    "magpie-plugin",
+    "clixad"
+  ],
+  "license": "MIT",
+  "author": "top728272-oss",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/top728272-oss/magpie-clixad.git"
+  },
+  "bugs": {
+    "url": "https://github.com/top728272-oss/magpie-clixad/issues"
+  },
+  "homepage": "https://github.com/top728272-oss/magpie-clixad#readme",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test",
+    "e2e": "node scripts/e2e.mjs",
+    "probe": "node scripts/probe.mjs"
+  },
+  "magpie": {
+    "name": "Clixad",
+    "summary": {
+      "en": "Clixad models on your own account. Every Magpie request spends Clixad credits; premium models are gated by account tier.",
+      "zh": "在你自己的 Clixad 账号上使用模型。Magpie 的每次请求都会消耗 Clixad 积分；高级模型按账号等级解锁。"
+    },
+    "options": {
+      "lang": "auto",
+      "debug": false
+    },
+    "maxConcurrency": 4,
+    "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNCAxNCIgc2hhcGUtcmVuZGVyaW5nPSJjcmlzcEVkZ2VzIiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IkNsaXhhZCBkdWNrIj4KICA8ZyBmaWxsPSIjZjViODQxIj4KICAgIDxyZWN0IHg9IjQiIHk9IjAiIHdpZHRoPSI1IiBoZWlnaHQ9IjEiLz4KICAgIDxyZWN0IHg9IjMiIHk9IjEiIHdpZHRoPSI3IiBoZWlnaHQ9IjEiLz4KICAgIDxyZWN0IHg9IjIiIHk9IjIiIHdpZHRoPSI5IiBoZWlnaHQ9IjEiLz4KICAgIDxyZWN0IHg9IjIiIHk9IjMiIHdpZHRoPSI5IiBoZWlnaHQ9IjEiLz4KICAgIDxyZWN0IHg9IjIiIHk9IjQiIHdpZHRoPSIxMSIgaGVpZ2h0PSIxIi8+CiAgICA8cmVjdCB4PSIyIiB5PSI1IiB3aWR0aD0iMTEiIGhlaWdodD0iMSIvPgogICAgPHJlY3QgeD0iMSIgeT0iNiIgd2lkdGg9IjExIiBoZWlnaHQ9IjEiLz4KICAgIDxyZWN0IHg9IjAiIHk9IjciIHdpZHRoPSIxMyIgaGVpZ2h0PSIxIi8+CiAgICA8cmVjdCB4PSIwIiB5PSI4IiB3aWR0aD0iMTQiIGhlaWdodD0iMSIvPgogICAgPHJlY3QgeD0iMCIgeT0iOSIgd2lkdGg9IjE0IiBoZWlnaHQ9IjEiLz4KICAgIDxyZWN0IHg9IjEiIHk9IjEwIiB3aWR0aD0iMTIiIGhlaWdodD0iMSIvPgogICAgPHJlY3QgeD0iMiIgeT0iMTEiIHdpZHRoPSIxMCIgaGVpZ2h0PSIxIi8+CiAgPC9nPgogIDxyZWN0IHg9IjQiIHk9IjAiIHdpZHRoPSIxIiBoZWlnaHQ9IjEiIGZpbGw9IiNmZmQyNzMiLz4KICA8cmVjdCB4PSIzIiB5PSIxIiB3aWR0aD0iMSIgaGVpZ2h0PSIxIiBmaWxsPSIjZmZkMjczIi8+CiAgPHJlY3QgY2xhc3M9ImV5ZSIgeD0iOCIgeT0iMyIgd2lkdGg9IjEiIGhlaWdodD0iMSIgZmlsbD0iIzFlMWEyOCIvPgogIDxyZWN0IHg9IjExIiB5PSI0IiB3aWR0aD0iMiIgaGVpZ2h0PSIxIiBmaWxsPSIjZTI3ZTJhIi8+CiAgPHJlY3QgeD0iMTEiIHk9IjUiIHdpZHRoPSIyIiBoZWlnaHQ9IjEiIGZpbGw9IiNlMjdlMmEiLz4KICA8cmVjdCB4PSIzIiB5PSIxMiIgd2lkdGg9IjIiIGhlaWdodD0iMSIgZmlsbD0iI2UyN2UyYSIvPgogIDxyZWN0IHg9IjkiIHk9IjEyIiB3aWR0aD0iMiIgaGVpZ2h0PSIxIiBmaWxsPSIjZTI3ZTJhIi8+Cjwvc3ZnPgo="
+  }
+}
