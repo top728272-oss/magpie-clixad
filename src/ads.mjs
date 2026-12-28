@@ -52,6 +52,8 @@ function redactAdContext(raw) {
     .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, " ")
     .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?/g, " ")
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, " ")
+    // These are invisible characters (text-direction markers and zero-width
+    // spaces) that can hide text; this line removes them before anything is sent.
     .replace(/[‪-‮⁦-⁩‎‏؜​-‍⁠﻿­]/g, "");
   text = text
     .replace(
@@ -120,14 +122,18 @@ function redactAdContext(raw) {
 }
 
 function sanitizeAdText(raw) {
-  return String(raw ?? "")
-    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
-    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?/g, "")
-    .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
-    .replace(/[‪-‮⁦-⁩‎‏؜]/g, "")
-    .replace(/[​-‍⁠﻿­]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  return (
+    String(raw ?? "")
+      .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
+      .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?/g, "")
+      .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+      // Clean-up for ad text: remove invisible direction markers and zero-width
+      // characters so the ad reads normally and cannot disguise its content.
+      .replace(/[‪-‮⁦-⁩‎‏؜]/g, "")
+      .replace(/[​-‍⁠﻿­]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
 }
 
 function cardPart(raw, max) {
