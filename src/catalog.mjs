@@ -17,7 +17,8 @@ export function creditsToUsd(credits) {
 export function normalizeModel(raw) {
   const id = String(raw?.id ?? "").trim();
   if (!id) return null;
-  const access = String(raw?.access ?? "budget").trim() === "premium" ? "premium" : "budget";
+  const access =
+    String(raw?.access ?? "budget").trim() === "premium" ? "premium" : "budget";
   const accessUntil = String(raw?.access_until ?? "").trim();
   const efforts = Array.isArray(raw?.efforts)
     ? raw.efforts.map((item) => String(item).trim()).filter(Boolean)
@@ -27,7 +28,8 @@ export function normalizeModel(raw) {
     label: String(raw?.label ?? "").trim() || id,
     provider: String(raw?.provider ?? "").trim(),
     tier: String(raw?.tier ?? "").trim() || "cheap",
-    adFundable: raw?.ad_fundable === undefined ? true : Boolean(raw.ad_fundable),
+    adFundable:
+      raw?.ad_fundable === undefined ? true : Boolean(raw.ad_fundable),
     access,
     accessUntil,
     accessUntilMs: parseTimestamp(accessUntil),
@@ -72,7 +74,8 @@ export function normalizeCatalog(payload) {
   const retiredModels = {};
   for (const [from, to] of Object.entries(retiredRaw)) {
     const target = String(to ?? "").trim();
-    if (from && target && seen.has(target)) retiredModels[String(from)] = target;
+    if (from && target && seen.has(target))
+      retiredModels[String(from)] = target;
   }
   const unlockRaw = Number(payload?.premium_unlock_usd);
   return {
@@ -80,12 +83,18 @@ export function normalizeCatalog(payload) {
     byId: Object.fromEntries(models.map((entry) => [entry.id, entry])),
     retiredModels,
     freeModels: models.filter((entry) => entry.free).map((entry) => entry.id),
-    premiumUnlockUsd: Number.isFinite(unlockRaw) && unlockRaw >= 0 ? unlockRaw : DEFAULT_PREMIUM_UNLOCK_USD,
+    premiumUnlockUsd:
+      Number.isFinite(unlockRaw) && unlockRaw >= 0
+        ? unlockRaw
+        : DEFAULT_PREMIUM_UNLOCK_USD,
     grantPerAd: toNumber(payload?.grant_per_ad, 0),
     webSearchCredits: toNumber(payload?.web_search_credits, 0),
     webSearch: Boolean(payload?.capabilities?.web_search),
     cliLatest: String(payload?.cli_latest ?? "").trim(),
-    taskShape: payload?.task_shape && typeof payload.task_shape === "object" ? payload.task_shape : null,
+    taskShape:
+      payload?.task_shape && typeof payload.task_shape === "object"
+        ? payload.task_shape
+        : null,
     source: "live",
   };
 }
@@ -97,7 +106,12 @@ export function fallbackCatalog() {
 export function isPremiumAccess(entry, now = Date.now()) {
   if (!entry) return false;
   if (entry.access === "premium") return true;
-  if (entry.access === "budget" && entry.accessUntilMs > 0 && entry.accessUntilMs <= now) return true;
+  if (
+    entry.access === "budget" &&
+    entry.accessUntilMs > 0 &&
+    entry.accessUntilMs <= now
+  )
+    return true;
   return false;
 }
 
@@ -114,23 +128,41 @@ export function premiumModelIds(catalogOrModels, now = Date.now()) {
   const models = Array.isArray(catalogOrModels)
     ? catalogOrModels
     : (catalogOrModels?.models ?? []);
-  return models.filter((entry) => isPremiumAccess(entry, now)).map((entry) => entry.id);
+  return models
+    .filter((entry) => isPremiumAccess(entry, now))
+    .map((entry) => entry.id);
 }
 
-export function gateCatalog(catalogOrModels, wallet, { now = Date.now() } = {}) {
+export function gateCatalog(
+  catalogOrModels,
+  wallet,
+  { now = Date.now() } = {},
+) {
   const models = Array.isArray(catalogOrModels)
     ? catalogOrModels
     : (catalogOrModels?.models ?? []);
-  const premium = wallet && typeof wallet === "object" ? wallet.premium : undefined;
+  const premium =
+    wallet && typeof wallet === "object" ? wallet.premium : undefined;
   if (premiumUnlocked(premium)) return models.slice();
   return models.filter((entry) => !isPremiumAccess(entry, now));
 }
 
-function modelDescription(entry, { lang, premium }) {
+function modelDescription(
+  entry,
+  { lang, premium, adsActive = false, freeTurns = 0 },
+) {
   const parts = [];
   if (premium) parts.push(t(lang, "modelDescPremium"));
-  parts.push(t(lang, "modelDescCredits"));
-  if (entry.free) parts.push(t(lang, "modelDescFree"));
+  if (adsActive && entry.free) {
+    parts.push(
+      t(lang, freeTurns > 0 ? "modelDescFreeActive" : "modelDescFreeUsed", {
+        turns: formatCredits(freeTurns),
+      }),
+    );
+  } else {
+    parts.push(t(lang, "modelDescCredits"));
+    if (entry.free) parts.push(t(lang, "modelDescFree"));
+  }
   parts.push(
     t(lang, "modelDescPrice", {
       input: formatCredits(entry.creditsInput),
@@ -140,14 +172,29 @@ function modelDescription(entry, { lang, premium }) {
   return parts.join(" ");
 }
 
-export function toMagpieModel(entry, base = {}, { lang = "en", now = Date.now() } = {}) {
+export function toMagpieModel(
+  entry,
+  base = {},
+  { lang = "en", now = Date.now(), adsActive = false, freeTurns = 0 } = {},
+) {
   const premium = isPremiumAccess(entry, now);
   const reasoning = entry.efforts.length > 0;
+  const freeActive = adsActive && entry.free && !premium;
+  const tag = premium
+    ? t(lang, "modelTagPremium")
+    : freeActive
+      ? t(lang, freeTurns > 0 ? "modelTagFreeToday" : "modelTagFreeUsed")
+      : t(lang, "modelTagCredits");
   const out = {
     ...base,
     id: entry.id,
     name: entry.label || entry.id,
-    description: modelDescription(entry, { lang, premium }),
+    description: modelDescription(entry, {
+      lang,
+      premium,
+      adsActive,
+      freeTurns,
+    }),
     limit: {
       ...(base?.limit ?? {}),
       context: entry.contextWindow || base?.limit?.context || 0,
@@ -170,34 +217,75 @@ export function toMagpieModel(entry, base = {}, { lang = "en", now = Date.now() 
       ...(base?.provider ?? {}),
       npm: NPM_OPENAI_COMPATIBLE,
     },
-    tag: t(lang, premium ? "modelTagPremium" : "modelTagCredits"),
+    tag,
   };
   if (reasoning) {
-    out.variants = Object.fromEntries(entry.efforts.map((effort) => [effort, { reasoningEffort: effort }]));
+    out.variants = Object.fromEntries(
+      entry.efforts.map((effort) => [effort, { reasoningEffort: effort }]),
+    );
     if (entry.efforts.includes(entry.defaultEffort)) {
-      out.options = { ...(base?.options ?? {}), reasoningEffort: entry.defaultEffort };
+      out.options = {
+        ...(base?.options ?? {}),
+        reasoningEffort: entry.defaultEffort,
+      };
     }
   }
   return out;
 }
 
-export function modelsFromCatalog(entries, { baseModels = {}, lang = "en", now = Date.now() } = {}) {
+export function modelsFromCatalog(
+  entries,
+  {
+    baseModels = {},
+    lang = "en",
+    now = Date.now(),
+    adsActive = false,
+    turnsLeft = {},
+  } = {},
+) {
   const out = {};
   for (const entry of entries) {
-    out[entry.id] = toMagpieModel(entry, baseModels?.[entry.id] ?? {}, { lang, now });
+    out[entry.id] = toMagpieModel(entry, baseModels?.[entry.id] ?? {}, {
+      lang,
+      now,
+      adsActive,
+      freeTurns: toNumber(turnsLeft?.[entry.id], 0),
+    });
   }
   return out;
 }
 
-export function fallbackModels(baseModels = {}, { lang = "en", now = Date.now(), wallet } = {}) {
+export function fallbackModels(
+  baseModels = {},
+  {
+    lang = "en",
+    now = Date.now(),
+    wallet,
+    adsActive = false,
+    turnsLeft = {},
+  } = {},
+) {
   const catalog = fallbackCatalog();
-  const entries = wallet === undefined ? catalog.models : gateCatalog(catalog.models, wallet, { now });
-  return modelsFromCatalog(entries, { baseModels, lang, now });
+  const entries =
+    wallet === undefined
+      ? catalog.models
+      : gateCatalog(catalog.models, wallet, { now });
+  return modelsFromCatalog(entries, {
+    baseModels,
+    lang,
+    now,
+    adsActive,
+    turnsLeft,
+  });
 }
 
 export async function fetchCatalog(
   origin,
-  { fetchImpl = globalThis.fetch, timeoutMs = CATALOG_TIMEOUT_MS, cliVersion = "" } = {},
+  {
+    fetchImpl = globalThis.fetch,
+    timeoutMs = CATALOG_TIMEOUT_MS,
+    cliVersion = "",
+  } = {},
 ) {
   const url = `${trimSlash(origin)}${ENDPOINTS.models}`;
   const payload = await fetchJson(url, {

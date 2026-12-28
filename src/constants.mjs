@@ -1,14 +1,26 @@
 export const PROVIDER = "clixad";
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 
 export const DEFAULT_GATEWAY = "https://clixad.onrender.com";
 export const DEFAULT_DASHBOARD = "https://app.clixad.io";
 
 export const CLIENT_FALLBACK_VERSION = "0.0.1-beta.59";
-export const AD_SURFACE = "none";
+export const AD_SURFACE_NONE = "none";
+export const AD_SURFACE_TERMINAL = "terminal";
+export const AD_SURFACE = AD_SURFACE_NONE;
+export const AD_FORMATS = ["top_bar", "sidebar_card", "status_bar"];
+export const AD_COLS = 120;
+export const AD_MIN_GRAVITY_INTERVAL_MS = 30_000;
+export const AD_TURN_DEDUPE_MS = 60_000;
+export const AD_TIMEOUT_MS = 4_000;
+export const AD_PIXEL_TIMEOUT_MS = 3_000;
+export const AD_REPORT_TIMEOUT_MS = 5_000;
+export const SETTINGS_TTL_OK_MS = 300_000;
+export const SETTINGS_TTL_ERR_MS = 30_000;
 export const HEADER_SIGN_IN = "X-Magpie-Sign-In";
 export const HEADER_CLIENT = "X-Clixad-Client";
 export const HEADER_AD_SURFACE = "X-Clixad-Ad-Surface";
+export const HEADER_CONVERSATION = "x-clixad-conversation";
 export const CHAT_GZIP_CONTENT_TYPE = "application/vnd.clixad.chat+gzip";
 
 export const ENDPOINTS = {
@@ -19,6 +31,10 @@ export const ENDPOINTS = {
   handoff: "/v1/auth/handoff",
   wallet: "/v1/wallet",
   streak: "/v1/streak/claim",
+  settings: "/v1/account/settings",
+  sponsorDirect: "/v1/sponsor/direct",
+  sponsorImpression: "/v1/sponsor/direct/impression",
+  sponsorViews: "/v1/sponsor/direct/views",
   chat: "/v1/chat/completions",
 };
 
@@ -29,8 +45,6 @@ export const DEFAULT_PREMIUM_UNLOCK_USD = 3;
 export const PACK_RATE = { credits: 280000, usd: 3 };
 
 export const CATALOG_TTL_MS = 60_000;
-export const USAGE_TTL_OK_MS = 60_000;
-export const USAGE_TTL_ERR_MS = 30_000;
 export const WALLET_TTL_OK_MS = 60_000;
 export const WALLET_TTL_ERR_MS = 30_000;
 export const CATALOG_TIMEOUT_MS = 45_000;
@@ -51,5 +65,6 @@ export const DEFAULT_OPTIONS = {
   gatewayUrl: DEFAULT_GATEWAY,
   dashboardUrl: DEFAULT_DASHBOARD,
   cliConfigPath: "",
+  ads: true,
   debug: false,
 };

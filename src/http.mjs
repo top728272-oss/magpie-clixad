@@ -10,7 +10,9 @@ import { parseErrorBody, parseJsonText } from "./util.mjs";
 export class HttpError extends Error {
   constructor({ op, status, body = "", contentType = "", data = null }) {
     const info = parseErrorBody(body);
-    super(`${op || "request"} -> HTTP ${status}${info.message ? `: ${info.message}` : ""}`);
+    super(
+      `${op || "request"} -> HTTP ${status}${info.message ? `: ${info.message}` : ""}`,
+    );
     this.name = "HttpError";
     this.op = op;
     this.status = status;
@@ -27,14 +29,19 @@ export function clientTag(cliVersion = "") {
   return `cli/${value.replace(/^cli\//i, "")}`;
 }
 
-export function gatewayHeaders({ token = "", cliVersion = "", json = false } = {}) {
+export function gatewayHeaders({
+  token = "",
+  cliVersion = "",
+  json = false,
+  surface = AD_SURFACE,
+} = {}) {
   const headers = {
     Accept: "application/json",
     [HEADER_CLIENT]: clientTag(cliVersion),
   };
   if (token) {
     headers.Authorization = `Bearer ${token}`;
-    headers[HEADER_AD_SURFACE] = AD_SURFACE;
+    headers[HEADER_AD_SURFACE] = surface;
   }
   if (json) headers["Content-Type"] = "application/json";
   return headers;
@@ -74,6 +81,40 @@ export async function fetchJson(
     });
   }
   if (!text.trim()) return null;
-  if (!parsed.ok) throw new Error(`invalid JSON from ${url}: ${text.slice(0, 120)}`);
+  if (!parsed.ok)
+    throw new Error(`invalid JSON from ${url}: ${text.slice(0, 120)}`);
   return parsed.value;
+}
+
+export async function fetchOptionalJson(
+  url,
+  {
+    method = "GET",
+    headers = {},
+    body,
+    fetchImpl = globalThis.fetch,
+    timeoutMs = 10_000,
+    signal,
+    redirect = "error",
+  } = {},
+) {
+  const finalHeaders = { Accept: "application/json", ...headers };
+  const init = { method, headers: finalHeaders, redirect };
+  if (body !== undefined) {
+    init.body = typeof body === "string" ? body : JSON.stringify(body);
+    if (!finalHeaders["Content-Type"] && !finalHeaders["content-type"]) {
+      finalHeaders["Content-Type"] = "application/json";
+    }
+  }
+  init.signal = signal ?? AbortSignal.timeout(timeoutMs);
+  const res = await fetchImpl(url, init);
+  const text = await res.text();
+  const parsed = text.trim() ? parseJsonText(text) : { ok: true, value: null };
+  return {
+    status: res.status,
+    ok: res.ok,
+    headers: res.headers,
+    text,
+    json: parsed.ok ? parsed.value : null,
+  };
 }

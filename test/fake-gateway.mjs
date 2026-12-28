@@ -7,10 +7,14 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 const MODELS = JSON.parse(readFileSync(join(root, "models.json"), "utf8"));
 const PACKS = JSON.parse(readFileSync(join(root, "packs.json"), "utf8"));
+const FREE_MODELS = Array.isArray(MODELS.free_models)
+  ? MODELS.free_models.map(String)
+  : [];
 
 export const TOKENS = {
   locked: "tok_locked",
   unlocked: "tok_unlocked",
+  fresh: "tok_fresh",
 };
 
 const ACCOUNTS = {
@@ -94,6 +98,46 @@ const ACCOUNTS = {
       length: 7,
     },
   },
+  [TOKENS.fresh]: {
+    alias: "fresh",
+    userId: "u-fresh",
+    email: "fresh@example.com",
+    login: "fresh",
+    wallet: {
+      balance: 500,
+      free_tier: {
+        daily_credits: 20000,
+        credits_left: 15000,
+        models: MODELS.free_models,
+        turns_left: {
+          "claude-haiku-5.5": 6,
+          "deepseek-v4.1-flash": 5,
+          "gemini-3.5-flash-lite": 2,
+          "gemini-3.8-flash": 1,
+        },
+        recommended: "deepseek-v4.1-flash",
+        with_ad: true,
+        ad_needed: true,
+        consent_needed: false,
+      },
+      premium: { unlocked: false, credits: 0 },
+      spendable: { budget: 500, premium: 0, budget_after_reset: 2000 },
+      ledger: [{ reason: "usage", delta: -100, balanceAfter: 500 }],
+      grant_per_ad: 40800,
+      ads_today: 0,
+      earned_usd_today: 0,
+      max_reward_usd_per_day: 3,
+      screenouts_today: 0,
+      screenout_credits_today: 0,
+    },
+    streak: {
+      credits: 100,
+      day: 1,
+      free_allowance: false,
+      schedule: [100, 250, 500, 750, 1000, 1250, 1500],
+      length: 7,
+    },
+  },
 };
 
 function readBody(req) {
@@ -124,17 +168,85 @@ function sendText(res, status, contentType, body) {
 
 function bearerOf(req) {
   const value = String(req.headers.authorization ?? "");
-  return /^Bearer\s+/i.test(value) ? value.replace(/^Bearer\s+/i, "").trim() : "";
+  return /^Bearer\s+/i.test(value)
+    ? value.replace(/^Bearer\s+/i, "").trim()
+    : "";
 }
 
 function aliasFor(token) {
   return ACCOUNTS[token]?.alias ?? "unknown";
 }
 
+function walletFor(account, surface) {
+  if (surface === "terminal") return account.wallet;
+  const free = account.wallet.free_tier;
+  return {
+    ...account.wallet,
+    free_tier: {
+      ...free,
+      daily_credits: 0,
+      credits_left: 0,
+      turns_left: {},
+      ad_needed: true,
+    },
+  };
+}
+
+function clixadFor(account, freeTurn) {
+  if (freeTurn) {
+    return {
+      credits_charged: 0,
+      balance: account.wallet.balance,
+      free: true,
+      credits_waived: 2,
+      free_credits_left: account.wallet.free_tier.credits_left - 2,
+      spendable: account.wallet.spendable,
+    };
+  }
+  return {
+    credits_charged: 2625,
+    balance: account.wallet.balance - 2625,
+    free: false,
+    credits_waived: 0,
+    free_credits_left: account.wallet.free_tier.credits_left,
+    spendable: account.wallet.spendable,
+  };
+}
+
+const GRAVITY_CARD = {
+  brand: "Factory",
+  headline: "Ship faster",
+  body: "Deploy with Factory",
+  cta: "Open",
+  domain: "factory.ai",
+  impression_path: "/gravity/imp-1",
+  click_url: "https://factory.ai",
+  click_path: "/gravity/click-1",
+  short_url: "https://factory.ai",
+};
+
+const SPONSOR_LINES = [
+  {
+    format: "top_bar",
+    text: "Factory: Ship faster",
+    serve_token: "line-1",
+    click_url: "https://factory.ai",
+    short_url: "https://factory.ai",
+  },
+  { format: "sidebar_card", hold: true },
+  {
+    format: "status_bar",
+    text: "Factory builds with agents",
+    serve_token: "line-2",
+    click_url: "https://factory.ai",
+  },
+];
+
 export async function startFakeGateway() {
   const state = {
     allRequests: [],
     walletRequests: [],
+    settingsRequests: [],
     modelsRequests: 0,
     packsRequests: 0,
     startRequests: [],
@@ -142,6 +254,10 @@ export async function startFakeGateway() {
     chatCalls: [],
     handoffRequests: [],
     streakRequests: [],
+    sponsorRequests: [],
+    impressionRequests: [],
+    viewRequests: [],
+    gravityHits: [],
     headerViolations: [],
     sessions: new Map(),
     sessionSeq: 0,
@@ -150,6 +266,12 @@ export async function startFakeGateway() {
     edgeAttempts: 0,
     failModels: false,
     failWallet: false,
+    failSettings: false,
+    consent: true,
+    sponsorUnsupported: false,
+    sponsorEmpty: false,
+    impressionCredited: 0,
+    viewCounted: 0,
   };
 
   const server = createServer(async (req, res) => {
@@ -171,14 +293,15 @@ export async function startFakeGateway() {
     }
 
     const token = bearerOf(req);
+    const surface = String(req.headers["x-clixad-ad-surface"] ?? "");
+    const client = String(req.headers["x-clixad-client"] ?? "");
     state.allRequests.push({
       method: req.method,
       path: url.pathname + url.search,
       token: aliasFor(token),
+      surface,
     });
 
-    const surface = String(req.headers["x-clixad-ad-surface"] ?? "");
-    const client = String(req.headers["x-clixad-client"] ?? "");
     if (!/^cli\//.test(client)) {
       state.headerViolations.push({
         path: url.pathname,
@@ -186,14 +309,22 @@ export async function startFakeGateway() {
         value: client,
       });
     }
-    if (token && surface !== "none") {
-      state.headerViolations.push({
-        path: url.pathname,
-        header: "x-clixad-ad-surface",
-        value: surface,
-      });
-    }
-    if (url.pathname.startsWith("/v1/") && url.pathname !== "/v1/auth/device/start" && url.pathname !== "/v1/auth/device/poll" && surface && surface !== "none") {
+    if (token) {
+      const account = ACCOUNTS[token];
+      if (surface !== "none" && surface !== "terminal") {
+        state.headerViolations.push({
+          path: url.pathname,
+          header: "x-clixad-ad-surface",
+          value: surface,
+        });
+      } else if (surface === "terminal" && (!account || !state.consent)) {
+        state.headerViolations.push({
+          path: url.pathname,
+          header: "x-clixad-ad-surface",
+          value: surface,
+        });
+      }
+    } else if (surface && surface !== "none") {
       state.headerViolations.push({
         path: url.pathname,
         header: "x-clixad-ad-surface",
@@ -201,9 +332,21 @@ export async function startFakeGateway() {
       });
     }
 
+    if (req.method === "GET" && url.pathname.startsWith("/gravity/")) {
+      state.gravityHits.push({
+        path: url.pathname,
+        userAgent: String(req.headers["user-agent"] ?? ""),
+        token: aliasFor(token),
+      });
+      return sendText(res, 200, "text/plain", "ok");
+    }
     if (req.method === "GET" && url.pathname === "/v1/models") {
       state.modelsRequests += 1;
-      if (state.failModels) return sendJson(res, 503, { error: "maintenance", message: "models down" });
+      if (state.failModels)
+        return sendJson(res, 503, {
+          error: "maintenance",
+          message: "models down",
+        });
       return sendJson(res, 200, MODELS);
     }
     if (req.method === "GET" && url.pathname === "/v1/billing/packs") {
@@ -242,7 +385,10 @@ export async function startFakeGateway() {
       if (session === state.firstSession && entry.polls === 1) {
         return sendJson(res, 200, { status: "pending", interval: 1 });
       }
-      const account = body?.invite === "UNLOCKED" ? ACCOUNTS[TOKENS.unlocked] : ACCOUNTS[TOKENS.locked];
+      const account =
+        body?.invite === "UNLOCKED"
+          ? ACCOUNTS[TOKENS.unlocked]
+          : ACCOUNTS[TOKENS.locked];
       return sendJson(res, 200, {
         status: "complete",
         token: account.alias === "unlocked" ? TOKENS.unlocked : TOKENS.locked,
@@ -255,21 +401,90 @@ export async function startFakeGateway() {
       });
     }
     if (req.method === "GET" && url.pathname === "/v1/wallet") {
-      state.walletRequests.push({ token: aliasFor(token), premium: url.searchParams.get("premium") });
-      if (state.failWallet) return sendJson(res, 503, { error: "maintenance", message: "wallet down" });
+      state.walletRequests.push({
+        token: aliasFor(token),
+        premium: url.searchParams.get("premium"),
+        surface,
+      });
+      if (state.failWallet)
+        return sendJson(res, 503, {
+          error: "maintenance",
+          message: "wallet down",
+        });
       const account = ACCOUNTS[token];
       if (!account) return sendJson(res, 401, { error: "unauthorized" });
-      return sendJson(res, 200, account.wallet);
+      return sendJson(res, 200, walletFor(account, surface));
+    }
+    if (req.method === "GET" && url.pathname === "/v1/account/settings") {
+      state.settingsRequests.push({ token: aliasFor(token), surface });
+      if (state.failSettings)
+        return sendJson(res, 503, {
+          error: "maintenance",
+          message: "settings down",
+        });
+      const account = ACCOUNTS[token];
+      if (!account) return sendJson(res, 401, { error: "unauthorized" });
+      return sendJson(res, 200, {
+        ad_context: state.consent,
+        ad_network: state.consent,
+        free_use: {
+          required: true,
+          allowed: state.consent,
+          transition_until: null,
+        },
+      });
+    }
+    if (req.method === "POST" && url.pathname === "/v1/sponsor/direct") {
+      state.sponsorRequests.push({
+        token: aliasFor(token),
+        query: url.search,
+        surface,
+        body,
+      });
+      const account = ACCOUNTS[token];
+      if (!account) return sendJson(res, 401, { error: "unauthorized" });
+      if (state.sponsorUnsupported) {
+        return sendJson(res, 404, {
+          error: "not_found",
+          message: "sponsor direct is not available",
+        });
+      }
+      if (state.sponsorEmpty) {
+        return sendJson(res, 200, {
+          lines: [{ format: "top_bar", hold: true }],
+          measure: "measure-1",
+        });
+      }
+      return sendJson(res, 200, {
+        lines: SPONSOR_LINES,
+        measure: "measure-1",
+        gravity: GRAVITY_CARD,
+      });
+    }
+    if (
+      req.method === "POST" &&
+      url.pathname === "/v1/sponsor/direct/impression"
+    ) {
+      state.impressionRequests.push({ token: aliasFor(token), surface, body });
+      if (!ACCOUNTS[token])
+        return sendJson(res, 401, { error: "unauthorized" });
+      return sendJson(res, 200, { credited: state.impressionCredited });
+    }
+    if (req.method === "POST" && url.pathname === "/v1/sponsor/direct/views") {
+      state.viewRequests.push({ token: aliasFor(token), surface, body });
+      if (!ACCOUNTS[token])
+        return sendJson(res, 401, { error: "unauthorized" });
+      return sendJson(res, 200, { counted: state.viewCounted });
     }
     if (req.method === "POST" && url.pathname === "/v1/auth/handoff") {
       const account = ACCOUNTS[token];
-      state.handoffRequests.push({ token: aliasFor(token) });
+      state.handoffRequests.push({ token: aliasFor(token), surface });
       if (!account) return sendJson(res, 401, { error: "unauthorized" });
       return sendJson(res, 200, { code: `handoff-code-${token.slice(-4)}` });
     }
     if (req.method === "POST" && url.pathname === "/v1/streak/claim") {
       const account = ACCOUNTS[token];
-      state.streakRequests.push({ token: aliasFor(token) });
+      state.streakRequests.push({ token: aliasFor(token), surface });
       if (!account) return sendJson(res, 401, { error: "unauthorized" });
       const count = (state.claims.get(token) ?? 0) + 1;
       state.claims.set(token, count);
@@ -279,7 +494,9 @@ export async function startFakeGateway() {
         day: streak.day,
         credits: claimed ? streak.credits : 0,
         claimed,
-        balance: account.wallet.balance + (claimed && !streak.free_allowance ? streak.credits : 0),
+        balance:
+          account.wallet.balance +
+          (claimed && !streak.free_allowance ? streak.credits : 0),
         schedule: streak.schedule,
         length: streak.length,
         free_allowance: streak.free_allowance,
@@ -297,6 +514,7 @@ export async function startFakeGateway() {
           "x-clixad-client": client,
           "x-clixad-ad-surface": surface,
         },
+        conversationHeader: String(req.headers["x-clixad-conversation"] ?? ""),
         content: Array.isArray(body?.messages)
           ? String(body.messages[body.messages.length - 1]?.content ?? "")
           : "",
@@ -305,25 +523,46 @@ export async function startFakeGateway() {
       if (!account) return sendJson(res, 401, { error: "unauthorized" });
       const content = call.content;
       if (content.includes("html-401")) {
-        return sendText(res, 401, "text/html", "<html><body>proxy sign in</body></html>");
+        return sendText(
+          res,
+          401,
+          "text/html",
+          "<html><body>proxy sign in</body></html>",
+        );
       }
       if (content.includes("edge-403")) {
         state.edgeAttempts += 1;
         if (!/vnd\.clixad\.chat\+gzip/i.test(contentType)) {
-          return sendText(res, 403, "text/html", "<html><body>Attention Required! | Cloudflare</body></html>");
+          return sendText(
+            res,
+            403,
+            "text/html",
+            "<html><body>Attention Required! | Cloudflare</body></html>",
+          );
         }
+        const freeTurn =
+          surface === "terminal" &&
+          FREE_MODELS.includes(call.model) &&
+          account.wallet.free_tier.credits_left > 0;
         return sendJson(res, 200, {
           id: "cmpl-edge",
           object: "chat.completion",
           model: call.model,
-          choices: [{ index: 0, message: { role: "assistant", content: "pong" }, finish_reason: "stop" }],
-          clixad: { credits_charged: 2625, balance: 974, free: false },
+          choices: [
+            {
+              index: 0,
+              message: { role: "assistant", content: "pong" },
+              finish_reason: "stop",
+            },
+          ],
+          clixad: clixadFor(account, freeTurn),
         });
       }
       if (content.includes("force-402")) {
         return sendJson(res, 402, {
           error: "premium_locked",
-          message: "claude-sonnet-5.5 is a premium model. It runs on credits from offer-wall surveys or purchases.",
+          message:
+            "claude-sonnet-5.5 is a premium model. It runs on credits from offer-wall surveys or purchases.",
           model: "claude-sonnet-5.5",
           premium: {
             needed_credits: 5000,
@@ -358,23 +597,26 @@ export async function startFakeGateway() {
         });
       }
       if (content.includes("force-503")) {
-        return sendJson(res, 503, { error: "maintenance", message: "Clixad is under maintenance" });
+        return sendJson(res, 503, {
+          error: "maintenance",
+          message: "Clixad is under maintenance",
+        });
       }
+      const freeTurn =
+        surface === "terminal" &&
+        FREE_MODELS.includes(call.model) &&
+        account.wallet.free_tier.credits_left > 0;
+      const clixad = clixadFor(account, freeTurn);
       if (body?.stream) {
         const chunks = [
           {
             id: "cmpl-1",
             object: "chat.completion.chunk",
             model: call.model,
-            choices: [{ index: 0, delta: { role: "assistant", content: "pong" } }],
-            clixad: {
-              credits_charged: 2625,
-              balance: account.wallet.balance - 2625,
-              free: false,
-              credits_waived: 0,
-              free_credits_left: account.wallet.free_tier.credits_left,
-              spendable: account.wallet.spendable,
-            },
+            choices: [
+              { index: 0, delta: { role: "assistant", content: "pong" } },
+            ],
+            clixad,
           },
           {
             id: "cmpl-1",
@@ -395,17 +637,21 @@ export async function startFakeGateway() {
         id: "cmpl-1",
         object: "chat.completion",
         model: call.model,
-        choices: [{ index: 0, message: { role: "assistant", content: "pong" }, finish_reason: "stop" }],
+        choices: [
+          {
+            index: 0,
+            message: { role: "assistant", content: "pong" },
+            finish_reason: "stop",
+          },
+        ],
         usage: { prompt_tokens: 10, completion_tokens: 1, total_tokens: 11 },
-        clixad: {
-          credits_charged: 2625,
-          balance: account.wallet.balance - 2625,
-          free: false,
-          spendable: account.wallet.spendable,
-        },
+        clixad,
       });
     }
-    return sendJson(res, 404, { error: "not_found", message: `no route ${req.method} ${url.pathname}` });
+    return sendJson(res, 404, {
+      error: "not_found",
+      message: `no route ${req.method} ${url.pathname}`,
+    });
   });
 
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));

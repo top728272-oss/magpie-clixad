@@ -9,7 +9,10 @@ import * as entry from "../index.mjs";
 const { ClixadPlugin, _internal } = entry;
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-const iconSvg = readFileSync(join(root, "icon.svg"), "utf8").replace(/\r\n/g, "\n");
+const iconSvg = readFileSync(join(root, "icon.svg"), "utf8").replace(
+  /\r\n/g,
+  "\n",
+);
 
 test("entry exports only the plugin function and the internal test bag", () => {
   assert.deepEqual(Object.keys(entry).sort(), ["ClixadPlugin", "_internal"]);
@@ -19,10 +22,19 @@ test("entry exports only the plugin function and the internal test bag", () => {
 
 test("plugin returns the hooks magpie calls with three credit-labelled sign-in methods", async () => {
   const hooks = await ClixadPlugin({}, {});
-  assert.deepEqual(Object.keys(hooks).sort(), ["auth", "config", "provider"]);
+  assert.deepEqual(Object.keys(hooks).sort(), [
+    "auth",
+    "chat.headers",
+    "config",
+    "provider",
+  ]);
+  assert.equal(typeof hooks["chat.headers"], "function");
   assert.equal(hooks.auth.provider, "clixad");
   assert.equal(hooks.auth.methods.length, 3);
-  assert.deepEqual(hooks.auth.methods.map((method) => method.type), ["oauth", "api", "api"]);
+  assert.deepEqual(
+    hooks.auth.methods.map((method) => method.type),
+    ["oauth", "api", "api"],
+  );
   for (const method of hooks.auth.methods) {
     assert.match(method.label, /credits/i);
   }
@@ -66,12 +78,22 @@ test("fallback models never claim to be free and always say credits are used", a
     assert.equal(model.tool_call, true);
     assert.ok(model.limit.context > 0);
   }
-  for (const id of ["claude-haiku-5.5", "deepseek-v4.1-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash"]) {
+  for (const id of [
+    "claude-haiku-5.5",
+    "deepseek-v4.1-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+  ]) {
     assert.match(models[id].description, /daily free pool/);
     assert.notEqual(models[id].free, true);
   }
   assert.equal(models["kimi-k2.7-code"].reasoning, false);
-  assert.deepEqual(Object.keys(models["gpt-5-nano"].variants), ["minimal", "low", "medium", "high"]);
+  assert.deepEqual(Object.keys(models["gpt-5-nano"].variants), [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+  ]);
 });
 
 test("tier gate helpers follow the clixad premium rule and temporary budget promotions", () => {
@@ -81,17 +103,31 @@ test("tier gate helpers follow the clixad premium rule and temporary budget prom
   assert.equal(_internal.premiumLocked({ unlocked: true, credits: 0 }), false);
 
   const catalog = _internal.fallbackCatalog();
-  const premiumIds = _internal.premiumModelIds(catalog, Date.parse("2026-12-25T00:00:00Z"));
+  const premiumIds = _internal.premiumModelIds(
+    catalog,
+    Date.parse("2026-12-25T00:00:00Z"),
+  );
   assert.equal(premiumIds.length, 7);
   assert.ok(premiumIds.includes("gpt-6-sol"));
   assert.equal(premiumIds.includes("gemini-3.8-flash"), false);
-  const expiredPromo = _internal.premiumModelIds(catalog, Date.parse("2027-01-15T00:00:01Z"));
+  const expiredPromo = _internal.premiumModelIds(
+    catalog,
+    Date.parse("2027-01-15T00:00:01Z"),
+  );
   assert.equal(expiredPromo.length, 8);
   assert.ok(expiredPromo.includes("gemini-3.8-flash"));
 
-  const locked = _internal.gateCatalog(catalog, { premium: { unlocked: false, credits: 0 } }, { now: Date.parse("2026-12-25T00:00:00Z") });
+  const locked = _internal.gateCatalog(
+    catalog,
+    { premium: { unlocked: false, credits: 0 } },
+    { now: Date.parse("2026-12-25T00:00:00Z") },
+  );
   assert.equal(locked.length, 8);
-  const unlocked = _internal.gateCatalog(catalog, { premium: { unlocked: true, credits: 0 } }, { now: Date.parse("2026-12-25T00:00:00Z") });
+  const unlocked = _internal.gateCatalog(
+    catalog,
+    { premium: { unlocked: true, credits: 0 } },
+    { now: Date.parse("2026-12-25T00:00:00Z") },
+  );
   assert.equal(unlocked.length, 15);
 });
 
@@ -105,23 +141,55 @@ test("icon matches the official clixad.io duck mark and package metadata points 
   assert.equal(pkg.name, "magpie-clixad");
   assert.equal(pkg.version, _internal.VERSION);
   assert.equal(pkg.author, "top728272-oss");
-  assert.equal(pkg.repository.url, "git+https://github.com/top728272-oss/magpie-clixad.git");
-  assert.equal(pkg.homepage, "https://github.com/top728272-oss/magpie-clixad#readme");
+  assert.equal(
+    pkg.repository.url,
+    "git+https://github.com/top728272-oss/magpie-clixad.git",
+  );
+  assert.equal(
+    pkg.homepage,
+    "https://github.com/top728272-oss/magpie-clixad#readme",
+  );
   assert.ok(pkg.keywords.includes("magpie-plugin"));
   assert.match(pkg.magpie.summary.en, /credits/i);
 });
 
 test("resolveOptions merges function options over magpie options and normalizes the gateway", () => {
   const opts = _internal.resolveOptions(
-    { magpie: { options: { lang: "zh", debug: false, gatewayUrl: "https://one.example/" } } },
-    { debug: true, gatewayUrl: "https://two.example//", cliConfigPath: "C:/tmp/config.json" },
+    {
+      magpie: {
+        options: {
+          lang: "zh",
+          debug: false,
+          gatewayUrl: "https://one.example/",
+        },
+      },
+    },
+    {
+      debug: true,
+      gatewayUrl: "https://two.example//",
+      cliConfigPath: "C:/tmp/config.json",
+    },
   );
   assert.equal(opts.lang, "zh");
   assert.equal(opts.debug, true);
   assert.equal(opts.gatewayUrl, "https://two.example");
   assert.equal(opts.dashboardUrl, "https://app.clixad.io");
   assert.equal(opts.cliConfigPath, "C:/tmp/config.json");
-  assert.equal(_internal.normalizeGateway("https://x.example//"), "https://x.example");
+  assert.equal(opts.ads, true);
+  assert.equal(
+    _internal.resolveOptions({ magpie: { options: { ads: "off" } } }, {}).ads,
+    false,
+  );
+  assert.equal(_internal.resolveOptions({}, { ads: false }).ads, false);
+  assert.equal(
+    _internal.resolveOptions({ magpie: { options: { ads: "false" } } }, {}).ads,
+    false,
+  );
+  assert.equal(_internal.resolveOptions({}, { ads: 0 }).ads, false);
+  assert.equal(
+    _internal.normalizeGateway("https://x.example//"),
+    "https://x.example",
+  );
   assert.equal(_internal.normalizeGateway(""), "https://clixad.onrender.com");
 });
 
@@ -140,6 +208,19 @@ test("internal bag exposes the collaborators used by the e2e artifact", () => {
     "fetchCatalog",
     "fetchWallet",
     "fetchPacks",
+    "fetchSettings",
+    "sponsorDirect",
+    "reportDirectImpressions",
+    "reportSponsorViews",
+    "networkImpression",
+    "createAdLayer",
+    "adsConsent",
+    "redactAdContext",
+    "extractUserTurn",
+    "conversationFor",
+    "parseGravityCard",
+    "parseLines",
+    "parseMeasure",
     "startDevice",
     "pollDevice",
     "createHandoff",
@@ -162,10 +243,26 @@ test("internal bag exposes the collaborators used by the e2e artifact", () => {
     "FALLBACK_SNAPSHOT_DATE",
     "CLIENT_FALLBACK_VERSION",
     "AD_SURFACE",
+    "AD_SURFACE_NONE",
+    "AD_SURFACE_TERMINAL",
+    "AD_FORMATS",
+    "AD_COLS",
+    "AD_MIN_GRAVITY_INTERVAL_MS",
+    "AD_TURN_DEDUPE_MS",
   ]) {
     assert.notEqual(_internal[name], undefined, name);
   }
   assert.equal(_internal.FALLBACK_SNAPSHOT_DATE, "2026-12-25");
   assert.equal(_internal.CLIENT_FALLBACK_VERSION, "0.0.1-beta.59");
   assert.equal(_internal.AD_SURFACE, "none");
+  assert.equal(_internal.AD_SURFACE_NONE, "none");
+  assert.equal(_internal.AD_SURFACE_TERMINAL, "terminal");
+  assert.deepEqual(_internal.AD_FORMATS, [
+    "top_bar",
+    "sidebar_card",
+    "status_bar",
+  ]);
+  assert.equal(_internal.AD_COLS, 120);
+  assert.equal(_internal.AD_MIN_GRAVITY_INTERVAL_MS, 30000);
+  assert.equal(_internal.AD_TURN_DEDUPE_MS, 60000);
 });
