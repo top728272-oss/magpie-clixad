@@ -189,7 +189,9 @@ the ad layer is active and falls back to Clixad credits.
 ## Unofficial interop notice
 
 The plugin interoperates with the user's own Clixad account over the public Clixad gateway. It is
-not affiliated with or endorsed by Clixad. No Clixad source code is included. The duck mark in
+not affiliated with or endorsed by Clixad. The ad-context redaction rules in `src/ads.mjs` are
+adapted from the Clixad CLI under the Apache License 2.0 (see [NOTICE](./NOTICE) and
+[LICENSE-APACHE](./LICENSE-APACHE)); no other Clixad source code is included. The duck mark in
 `icon.svg` and the Magpie icon is taken from the official `https://clixad.io/favicon.svg` for
 provider identification only; the Clixad name and logo belong to their owner. See [NOTICE](./NOTICE).
 

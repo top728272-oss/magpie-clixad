@@ -152,9 +152,10 @@ npm run e2e       # 在线检查；无令牌时只做公开检查，写入 artif
 
 ## 非官方互操作声明
 
-本插件通过公开的 Clixad 网关与用户自己的 Clixad 账号互操作，与 Clixad 官方无关联，也未获官方背书。仓库不包含任何
-Clixad 源代码。`icon.svg` 和 Magpie 图标里的鸭子标志来自官方 `https://clixad.io/favicon.svg`，仅用于标识服务；
-Clixad 名称和标志归其所有者所有。详见 [NOTICE](./NOTICE)。
+本插件通过公开的 Clixad 网关与用户自己的 Clixad 账号互操作，与 Clixad 官方无关联，也未获官方背书。`src/ads.mjs`
+里的广告上下文脱敏规则改编自 Clixad CLI，按 Apache License 2.0 授权（见 [NOTICE](./NOTICE) 和
+[LICENSE-APACHE](./LICENSE-APACHE)）；仓库不包含其他 Clixad 源代码。`icon.svg` 和 Magpie 图标里的鸭子标志来自
+官方 `https://clixad.io/favicon.svg`，仅用于标识服务；Clixad 名称和标志归其所有者所有。详见 [NOTICE](./NOTICE)。
 
 ## 许可证
 

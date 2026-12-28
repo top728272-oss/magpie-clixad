@@ -18,6 +18,8 @@
   ad-funded descriptions.
 - Fallback to the `none` surface when consent is off, settings are unavailable, `ads` is false or
   sponsor direct returns 404.
+- NOTICE, README and LICENSE-APACHE now attribute the ad-context redaction rules adapted from the
+  Clixad CLI under the Apache License 2.0.
 
 ### Changed
 
