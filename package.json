@@ -1,7 +1,7 @@
 {
   "name": "magpie-clixad",
-  "version": "0.1.0",
-  "description": "magpie provider plugin: Clixad models on your own account. Every Magpie request spends Clixad credits; premium models are gated by account tier.",
+  "version": "0.2.0",
+  "description": "magpie provider plugin: Clixad models on your own account. The plugin runs Clixad's ad layer so free-tier turns draw from the daily free pool, then falls back to account credits; premium models are gated by account tier.",
   "type": "module",
   "main": "./index.mjs",
   "files": [
@@ -12,6 +12,7 @@
     "README.zh-CN.md",
     "CHANGELOG.md",
     "LICENSE",
+    "LICENSE-APACHE",
     "NOTICE"
   ],
   "keywords": [
@@ -42,11 +43,12 @@
   "magpie": {
     "name": "Clixad",
     "summary": {
-      "en": "Clixad models on your own account. Every Magpie request spends Clixad credits; premium models are gated by account tier.",
-      "zh": "在你自己的 Clixad 账号上使用模型。Magpie 的每次请求都会消耗 Clixad 积分；高级模型按账号等级解锁。"
+      "en": "Clixad models on your own account. Free-tier turns draw from the daily ad-funded free pool when ad consent is on, then fall back to credits; premium models are gated by account tier.",
+      "zh": "在你自己的 Clixad 账号上使用模型。开启广告授权后，免费档模型的请求优先使用每日广告免费额度，用完再扣积分；高级模型按账号等级解锁。"
     },
     "options": {
       "lang": "auto",
+      "ads": true,
       "debug": false
     },
     "maxConcurrency": 4,

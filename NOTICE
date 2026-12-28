@@ -6,15 +6,26 @@ Copyright (c) 2026 magpie-clixad contributors
 This plugin interoperates with the user's own Clixad account through the public Clixad gateway at
 https://clixad.onrender.com and the public account dashboard at https://app.clixad.io. It also reads
 the user's local Clixad CLI sign-in at ~/.clixad/config.json when the user selects that sign-in
-method; it never writes that file. No Clixad CLI or gateway source code is included in this
-repository.
+method; it never writes that file. Apart from the adapted ad-context redaction rules described under
+"Clixad CLI compatibility", no Clixad CLI or gateway source code is included in this repository.
 
 ## Credits and ad surface
 
-Every model call made through this plugin spends Clixad credits on the user's account. Magpie does
-not draw the Clixad terminal's Gravity ad, so the plugin always sends X-Clixad-Ad-Surface: none and
-never claims the ad-funded daily free allowance. The free-tier state reported by the wallet is shown
-only as an informational aside marked as not used by Magpie.
+Free-tier model calls use the Clixad daily ad-funded free pool first when the account allows ad
+matching and the plugin's ad layer is enabled; remaining usage and all other model calls spend
+Clixad credits on the user's account. To join the ad layer the plugin sends
+X-Clixad-Ad-Surface: terminal, requests sponsored content from the gateway, and reports ad
+impressions and views. When ad consent is off, the ad layer is disabled or the gateway does not
+offer sponsor direct, the plugin sends X-Clixad-Ad-Surface: none and free-tier calls are billed in
+credits. The sponsored card is shown in the usage card and the plugin log.
+
+## Clixad CLI compatibility
+
+The ad-context redaction rules in src/ads.mjs are adapted from the Clixad CLI
+(https://www.npmjs.com/package/clixad), Copyright 2026 Florian Rappold, licensed under the Apache
+License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). The rules were modified to fit
+this plugin; a copy of the Apache License 2.0 is in LICENSE-APACHE. The Clixad name and logo are not
+covered by that license.
 
 ## Official logo
 

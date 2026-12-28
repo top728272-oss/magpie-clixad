@@ -1,4 +1,25 @@
-import { claimStreak, createHandoff, fetchWallet, pollDevice, startDevice } from "./src/api.mjs";
+import {
+  claimStreak,
+  createHandoff,
+  fetchSettings,
+  fetchWallet,
+  networkImpression,
+  pollDevice,
+  reportDirectImpressions,
+  reportSponsorViews,
+  sponsorDirect,
+  startDevice,
+} from "./src/api.mjs";
+import {
+  adsConsent,
+  conversationFor,
+  createAdLayer,
+  extractUserTurn,
+  parseGravityCard,
+  parseLines,
+  parseMeasure,
+  redactAdContext,
+} from "./src/ads.mjs";
 import {
   fallbackCatalog,
   fallbackModels,
@@ -15,18 +36,23 @@ import {
 import { checkinFailure, checkinOutcome } from "./src/checkin.mjs";
 import { readCliConfig, resolveCliConfigPath } from "./src/cli-config.mjs";
 import {
+  AD_COLS,
+  AD_FORMATS,
+  AD_MIN_GRAVITY_INTERVAL_MS,
   AD_SURFACE,
+  AD_SURFACE_NONE,
+  AD_SURFACE_TERMINAL,
+  AD_TURN_DEDUPE_MS,
   CATALOG_TIMEOUT_MS,
   CATALOG_TTL_MS,
   CLIENT_FALLBACK_VERSION,
   DEFAULT_DASHBOARD,
   DEFAULT_GATEWAY,
   FALLBACK_SNAPSHOT_DATE,
+  HEADER_CONVERSATION,
   NPM_OPENAI_COMPATIBLE,
   PROVIDER,
   USAGE_TIMEOUT_MS,
-  USAGE_TTL_ERR_MS,
-  USAGE_TTL_OK_MS,
   VERSION,
   WALLET_TTL_ERR_MS,
   WALLET_TTL_OK_MS,
@@ -35,9 +61,20 @@ import { createLoader, translateErrorResponse } from "./src/fetch.mjs";
 import { ICON_DATA_URI } from "./src/icon.mjs";
 import { resolveLang, t } from "./src/i18n.mjs";
 import { createMethods } from "./src/login.mjs";
-import { accountKey, resolveDashboard, resolveGateway, resolveOptions } from "./src/options.mjs";
+import {
+  accountKey,
+  resolveDashboard,
+  resolveGateway,
+  resolveOptions,
+} from "./src/options.mjs";
 import { buildUsage, buildUsageError, normalizeWallet } from "./src/usage.mjs";
-import { describeError, formatCredits, isClixadErrorBody, nextUtcMidnight, normalizeGateway } from "./src/util.mjs";
+import {
+  describeError,
+  formatCredits,
+  isClixadErrorBody,
+  nextUtcMidnight,
+  normalizeGateway,
+} from "./src/util.mjs";
 
 export const ClixadPlugin = async (input = {}, options = {}) => {
   const opts = resolveOptions(input, options);
@@ -46,7 +83,6 @@ export const ClixadPlugin = async (input = {}, options = {}) => {
   const now = () => Date.now();
   const catalogCache = new Map();
   const walletCache = new Map();
-  const usageCache = new Map();
 
   const log = async (level, message) => {
     try {
@@ -58,6 +94,8 @@ export const ClixadPlugin = async (input = {}, options = {}) => {
     }
     if (opts.debug) console.error(`[magpie-clixad] ${level}: ${message}`);
   };
+
+  const adLayer = createAdLayer({ fetchImpl, now, log, options: opts });
 
   function catalogPeek(origin) {
     return catalogCache.get(origin)?.value ?? null;
@@ -79,8 +117,17 @@ export const ClixadPlugin = async (input = {}, options = {}) => {
     return value;
   }
 
-  async function loadWallet(auth, origin, { force = false } = {}) {
-    const key = accountKey(auth, origin);
+  function walletKey(auth, origin, surface) {
+    return `${accountKey(auth, origin)}|${surface}`;
+  }
+
+  async function loadWallet(
+    auth,
+    origin,
+    surface = AD_SURFACE_NONE,
+    { force = false } = {},
+  ) {
+    const key = walletKey(auth, origin, surface);
     const hit = walletCache.get(key);
     if (hit && !force) {
       if (hit.pending) return hit.pending;
@@ -93,6 +140,7 @@ export const ClixadPlugin = async (input = {}, options = {}) => {
     const task = fetchWallet(origin, auth.key, {
       premium: true,
       cliVersion: cliVersionFor(origin),
+      surface,
       fetchImpl,
       timeoutMs: USAGE_TIMEOUT_MS,
     })
@@ -102,7 +150,12 @@ export const ClixadPlugin = async (input = {}, options = {}) => {
         return value;
       })
       .catch((err) => {
-        walletCache.set(key, { at: now(), value: hit?.value ?? null, error: err, pending: null });
+        walletCache.set(key, {
+          at: now(),
+          value: hit?.value ?? null,
+          error: err,
+          pending: null,
+        });
         throw err;
       });
     walletCache.set(key, {
@@ -114,11 +167,36 @@ export const ClixadPlugin = async (input = {}, options = {}) => {
     return task;
   }
 
+  function invalidateWallet(auth, origin) {
+    const prefix = `${accountKey(auth, origin)}|`;
+    for (const key of walletCache.keys()) {
+      if (key.startsWith(prefix)) walletCache.delete(key);
+    }
+  }
+
+  async function adModeFor(auth, origin) {
+    try {
+      return await adLayer.mode(origin, auth, {
+        cliVersion: cliVersionFor(origin),
+      });
+    } catch (err) {
+      await log("warn", `ad mode unavailable: ${err?.message ?? err}`);
+      return { active: false, reason: "mode_failed" };
+    }
+  }
+
+  function surfaceOf(mode) {
+    return mode?.active ? AD_SURFACE_TERMINAL : AD_SURFACE_NONE;
+  }
+
   async function catalogForUsage(origin) {
     try {
       return await loadCatalog(origin);
     } catch (err) {
-      await log("warn", `catalog unavailable for usage: ${err?.status ?? ""} ${err?.message ?? err}`);
+      await log(
+        "warn",
+        `catalog unavailable for usage: ${err?.status ?? ""} ${err?.message ?? err}`,
+      );
       return catalogPeek(origin) ?? fallbackCatalog();
     }
   }
@@ -131,9 +209,11 @@ export const ClixadPlugin = async (input = {}, options = {}) => {
       const nowMs = now();
       if (!auth?.key) return fallbackModels(baseModels, { lang, now: nowMs });
       const origin = resolveGateway(auth, opts);
+      const mode = await adModeFor(auth, origin);
+      const surface = surfaceOf(mode);
       const [catalogResult, walletResult] = await Promise.allSettled([
         loadCatalog(origin),
-        loadWallet(auth, origin),
+        loadWallet(auth, origin, surface),
       ]);
       let catalog = null;
       let catalogError = null;
@@ -142,19 +222,34 @@ export const ClixadPlugin = async (input = {}, options = {}) => {
       } else {
         catalogError = catalogResult.reason;
         catalog = catalogPeek(origin) ?? fallbackCatalog();
-        await log("warn", `catalog fallback: ${catalogError?.status ?? ""} ${catalogError?.message ?? catalogError}`);
+        await log(
+          "warn",
+          `catalog fallback: ${catalogError?.status ?? ""} ${catalogError?.message ?? catalogError}`,
+        );
       }
       if (walletResult.status === "rejected") {
         const err = walletResult.reason;
         if (err?.status === 401 || err?.code === "unauthorized") {
-          throw Object.assign(new Error(t(lang, "errSignInExpired")), { signIn: "expired" });
+          throw Object.assign(new Error(t(lang, "errSignInExpired")), {
+            signIn: "expired",
+          });
         }
-        await log("warn", `wallet unavailable for model gating: ${err?.status ?? ""} ${err?.message ?? err}`);
+        await log(
+          "warn",
+          `wallet unavailable for model gating: ${err?.status ?? ""} ${err?.message ?? err}`,
+        );
         const entries = gateCatalog(catalog.models, null, { now: nowMs });
         return modelsFromCatalog(entries, { baseModels, lang, now: nowMs });
       }
-      const entries = gateCatalog(catalog.models, walletResult.value, { now: nowMs });
-      return modelsFromCatalog(entries, { baseModels, lang, now: nowMs });
+      const wallet = walletResult.value;
+      const entries = gateCatalog(catalog.models, wallet, { now: nowMs });
+      return modelsFromCatalog(entries, {
+        baseModels,
+        lang,
+        now: nowMs,
+        adsActive: Boolean(mode?.active),
+        turnsLeft: wallet?.free?.turnsLeft ?? {},
+      });
     },
   };
 
@@ -162,44 +257,54 @@ export const ClixadPlugin = async (input = {}, options = {}) => {
     const auth = await getAuth();
     if (!auth?.key) return buildUsageError(t(lang, "errSignInExpired"), lang);
     const origin = resolveGateway(auth, opts);
-    const key = accountKey(auth, origin);
-    const cached = usageCache.get(key);
-    if (cached && now() - cached.at < cached.ttl) return cached.value;
-
-    let value;
-    let ttl = USAGE_TTL_OK_MS;
+    const mode = await adModeFor(auth, origin);
+    const surface = surfaceOf(mode);
     try {
-      const [wallet, catalog] = await Promise.all([loadWallet(auth, origin), catalogForUsage(origin)]);
-      const user = String(auth.metadata?.email || auth.metadata?.login || "").trim();
-      value = buildUsage({
+      const [wallet, catalog] = await Promise.all([
+        loadWallet(auth, origin, surface),
+        catalogForUsage(origin),
+      ]);
+      const user = String(
+        auth.metadata?.email || auth.metadata?.login || "",
+      ).trim();
+      return buildUsage({
         wallet,
         catalog,
         user,
         lang,
         now: now(),
         cardActions: input?.magpie?.cardActions === true,
+        adsActive: Boolean(mode?.active),
+        adsEnabled: opts.ads,
+        adState: adLayer.snapshot(auth, origin),
       });
     } catch (err) {
-      await log("warn", `usage unavailable: ${err?.status ?? ""} ${err?.message ?? err}`);
-      value = buildUsageError(describeError(err, { lang }), lang);
+      await log(
+        "warn",
+        `usage unavailable: ${err?.status ?? ""} ${err?.message ?? err}`,
+      );
+      const value = buildUsageError(describeError(err, { lang }), lang);
       if (err?.status === 401) value.signIn = "expired";
-      ttl = USAGE_TTL_ERR_MS;
+      return value;
     }
-    usageCache.set(key, { at: now(), ttl, value });
-    return value;
   }
 
   async function checkin(getAuth) {
     const auth = await getAuth();
     if (!auth?.key) {
-      return { outcome: "failed", message: t(lang, "errSignInExpired"), signIn: "expired" };
+      return {
+        outcome: "failed",
+        message: t(lang, "errSignInExpired"),
+        signIn: "expired",
+      };
     }
     const origin = resolveGateway(auth, opts);
-    const key = accountKey(auth, origin);
+    const mode = await adModeFor(auth, origin);
     let payload;
     try {
       payload = await claimStreak(origin, auth.key, {
         cliVersion: cliVersionFor(origin),
+        surface: surfaceOf(mode),
         fetchImpl,
       });
     } catch (err) {
@@ -207,8 +312,7 @@ export const ClixadPlugin = async (input = {}, options = {}) => {
     }
     const out = checkinOutcome(payload, { lang });
     if (out.outcome === "claimed") {
-      usageCache.delete(key);
-      walletCache.delete(key);
+      invalidateWallet(auth, origin);
     }
     return out;
   }
@@ -221,13 +325,20 @@ export const ClixadPlugin = async (input = {}, options = {}) => {
     if (id === "topup") return { url: dashboard };
     if (id === "earn") {
       try {
+        const mode = await adModeFor(auth, origin);
         const code = await createHandoff(origin, auth.key, {
           cliVersion: cliVersionFor(origin),
+          surface: surfaceOf(mode),
           fetchImpl,
         });
-        return { url: code ? `${dashboard}/?c=${encodeURIComponent(code)}` : dashboard };
+        return {
+          url: code ? `${dashboard}/?c=${encodeURIComponent(code)}` : dashboard,
+        };
       } catch (err) {
-        await log("warn", `handoff unavailable: ${err?.status ?? ""} ${err?.message ?? err}`);
+        await log(
+          "warn",
+          `handoff unavailable: ${err?.status ?? ""} ${err?.message ?? err}`,
+        );
         return { url: dashboard };
       }
     }
@@ -245,6 +356,15 @@ export const ClixadPlugin = async (input = {}, options = {}) => {
       };
     },
 
+    "chat.headers": async (input, output) => {
+      const providerId = String(input?.model?.providerID ?? "");
+      if (providerId && providerId !== PROVIDER) return;
+      const sessionId = String(input?.sessionID ?? "").trim();
+      if (!sessionId) return;
+      output.headers ??= {};
+      output.headers[HEADER_CONVERSATION] = sessionId;
+    },
+
     auth: {
       provider: PROVIDER,
       methods: createMethods({ options: opts, deps: { fetchImpl } }),
@@ -255,7 +375,9 @@ export const ClixadPlugin = async (input = {}, options = {}) => {
           now,
           catalogPeek,
           cliVersionFor,
-          getWallet: (auth, origin) => loadWallet(auth, origin),
+          adLayer,
+          getWallet: (auth, origin, surface) =>
+            loadWallet(auth, origin, surface ?? AD_SURFACE_NONE),
         }),
       usage,
       checkin,
@@ -285,12 +407,25 @@ export const _internal = {
   fetchCatalog,
   fetchWallet,
   fetchPacks,
+  fetchSettings,
+  sponsorDirect,
+  reportDirectImpressions,
+  reportSponsorViews,
+  networkImpression,
   startDevice,
   pollDevice,
   createHandoff,
   claimStreak,
   createMethods,
   createLoader,
+  createAdLayer,
+  adsConsent,
+  redactAdContext,
+  extractUserTurn,
+  conversationFor,
+  parseGravityCard,
+  parseLines,
+  parseMeasure,
   buildUsage,
   buildUsageError,
   normalizeWallet,
@@ -308,6 +443,12 @@ export const _internal = {
   FALLBACK_SNAPSHOT_DATE,
   CLIENT_FALLBACK_VERSION,
   AD_SURFACE,
+  AD_SURFACE_NONE,
+  AD_SURFACE_TERMINAL,
+  AD_FORMATS,
+  AD_COLS,
+  AD_MIN_GRAVITY_INTERVAL_MS,
+  AD_TURN_DEDUPE_MS,
   CATALOG_TIMEOUT_MS,
   USAGE_TIMEOUT_MS,
   DEFAULT_GATEWAY,

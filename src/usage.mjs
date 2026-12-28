@@ -1,29 +1,45 @@
 import { DAY_SPAN_SECONDS, DEFAULT_PREMIUM_UNLOCK_USD } from "./constants.mjs";
 import { premiumModelIds, premiumUnlocked } from "./catalog.mjs";
 import { t } from "./i18n.mjs";
-import { formatCredits, formatUsd, nextUtcMidnightIso, toNumber } from "./util.mjs";
+import {
+  formatCredits,
+  formatUsd,
+  nextUtcMidnightIso,
+  toNumber,
+} from "./util.mjs";
 
 export function normalizeWallet(payload) {
   const raw = payload && typeof payload === "object" ? payload : {};
-  const rawFree = raw.free_tier && typeof raw.free_tier === "object" ? raw.free_tier : null;
+  const rawFree =
+    raw.free_tier && typeof raw.free_tier === "object" ? raw.free_tier : null;
   const free = rawFree
     ? {
         dailyCredits: toNumber(rawFree.daily_credits, 0),
         creditsLeft: toNumber(rawFree.credits_left, 0),
-        models: Array.isArray(rawFree.models) ? rawFree.models.map((item) => String(item)) : [],
+        models: Array.isArray(rawFree.models)
+          ? rawFree.models.map((item) => String(item))
+          : [],
         turnsLeft:
-          rawFree.turns_left && typeof rawFree.turns_left === "object" ? { ...rawFree.turns_left } : {},
+          rawFree.turns_left && typeof rawFree.turns_left === "object"
+            ? { ...rawFree.turns_left }
+            : {},
         recommended: String(rawFree.recommended ?? "").trim(),
         withAd: Boolean(rawFree.with_ad),
         adNeeded: Boolean(rawFree.ad_needed),
         consentNeeded: Boolean(rawFree.consent_needed),
       }
     : null;
-  const rawSpendable = raw.spendable && typeof raw.spendable === "object" ? raw.spendable : null;
+  const rawSpendable =
+    raw.spendable && typeof raw.spendable === "object" ? raw.spendable : null;
   const spendableOk =
     rawSpendable &&
-    [rawSpendable.budget, rawSpendable.premium, rawSpendable.budget_after_reset].every(
-      (value) => typeof value === "number" && Number.isFinite(value) && value >= 0,
+    [
+      rawSpendable.budget,
+      rawSpendable.premium,
+      rawSpendable.budget_after_reset,
+    ].every(
+      (value) =>
+        typeof value === "number" && Number.isFinite(value) && value >= 0,
     );
   const spendable = spendableOk
     ? {
@@ -32,9 +48,13 @@ export function normalizeWallet(payload) {
         budgetAfterReset: rawSpendable.budget_after_reset,
       }
     : null;
-  const rawPremium = raw.premium && typeof raw.premium === "object" ? raw.premium : null;
+  const rawPremium =
+    raw.premium && typeof raw.premium === "object" ? raw.premium : null;
   let premium = rawPremium
-    ? { unlocked: rawPremium.unlocked === true, credits: toNumber(rawPremium.credits, 0) }
+    ? {
+        unlocked: rawPremium.unlocked === true,
+        credits: toNumber(rawPremium.credits, 0),
+      }
     : null;
   if (!premium && spendable && spendable.premium > 0) {
     premium = { unlocked: false, credits: spendable.premium };
@@ -61,42 +81,108 @@ export function buildUsage({
   lang = "en",
   now = Date.now(),
   cardActions = false,
+  adsActive = false,
+  adsEnabled = true,
+  adState = null,
 } = {}) {
-  const normalized = wallet?.free !== undefined || wallet?.spendable !== undefined ? wallet : normalizeWallet(wallet);
+  const normalized =
+    wallet?.free !== undefined || wallet?.spendable !== undefined
+      ? wallet
+      : normalizeWallet(wallet);
   const usage = { windows: [] };
   const unlocked = premiumUnlocked(normalized.premium);
-  usage.plan = t(lang, unlocked ? "usagePlanPremium" : "usagePlanFree");
+  usage.plan = t(
+    lang,
+    unlocked
+      ? "usagePlanPremium"
+      : adsActive
+        ? "usagePlanFreeAds"
+        : "usagePlanFree",
+  );
   if (user) usage.user = String(user);
   const premiumIds = premiumModelIds(catalog, now);
-  const unlockUsd = formatUsd(catalog?.premiumUnlockUsd ?? DEFAULT_PREMIUM_UNLOCK_USD);
+  const unlockUsd = formatUsd(
+    catalog?.premiumUnlockUsd ?? DEFAULT_PREMIUM_UNLOCK_USD,
+  );
   const free = normalized.free;
   if (free) {
     const left = formatCredits(free.creditsLeft);
     const total = formatCredits(free.dailyCredits);
     const needsAd = free.adNeeded || free.consentNeeded;
-    const freeWindow = {
-      name: t(lang, "usageFreeName"),
-      unit: "credits",
-      amount: free.creditsLeft,
-      limit: free.dailyCredits,
-      display: needsAd
-        ? t(lang, "usageFreeNeedsAd", { left })
-        : t(lang, "usageFreeDisplay", { left, total }),
-      resetsAt: nextUtcMidnightIso(now),
-      span: DAY_SPAN_SECONDS,
-      aside: true,
-    };
+    const freeWindow = adsActive
+      ? {
+          name: t(lang, "usageFreeNameActive"),
+          unit: "credits",
+          amount: free.creditsLeft,
+          limit: free.dailyCredits,
+          display: t(lang, "usageFreeDisplayActive", { left, total }),
+          resetsAt: nextUtcMidnightIso(now),
+          span: DAY_SPAN_SECONDS,
+          free: true,
+          models: free.models,
+        }
+      : {
+          name: t(lang, "usageFreeName"),
+          unit: "credits",
+          amount: free.creditsLeft,
+          limit: free.dailyCredits,
+          display: needsAd
+            ? t(lang, adsEnabled ? "usageFreeNeedsAd" : "usageFreeDisabled", {
+                left,
+              })
+            : t(lang, "usageFreeDisplay", { left, total }),
+          resetsAt: nextUtcMidnightIso(now),
+          span: DAY_SPAN_SECONDS,
+          aside: true,
+        };
     if (free.dailyCredits > 0) {
-      const used = ((free.dailyCredits - free.creditsLeft) / free.dailyCredits) * 100;
-      freeWindow.used = Math.round(Math.max(0, Math.min(100, used)) * 100) / 100;
+      const used =
+        ((free.dailyCredits - free.creditsLeft) / free.dailyCredits) * 100;
+      freeWindow.used =
+        Math.round(Math.max(0, Math.min(100, used)) * 100) / 100;
     }
     usage.windows.push(freeWindow);
   }
-  const budgetBalance = normalized.spendable ? normalized.spendable.budget : normalized.balance;
-  const afterReset = normalized.spendable ? normalized.spendable.budgetAfterReset : null;
-  let budgetDisplay = t(lang, "usageBudgetDisplay", { balance: formatCredits(budgetBalance) });
+  if (adsActive) {
+    const shown =
+      toNumber(adState?.impressions, 0) + toNumber(adState?.linesServed, 0);
+    const lastAd =
+      adState?.lastAd && typeof adState.lastAd === "object"
+        ? adState.lastAd
+        : null;
+    let display = t(lang, "usageSponsoredIdle");
+    if (lastAd) {
+      const brand = String(lastAd.brand ?? "").trim();
+      const headline = String(lastAd.headline ?? lastAd.body ?? "").trim();
+      const cta = String(lastAd.cta ?? "").trim();
+      display = t(lang, "usageSponsoredDisplay", {
+        brand: brand || t(lang, "usageSponsoredName"),
+        headline,
+        cta,
+        count: formatCredits(shown),
+      });
+    } else if (shown > 0) {
+      display = t(lang, "usageSponsoredCount", { count: formatCredits(shown) });
+    }
+    usage.windows.push({
+      name: t(lang, "usageSponsoredName"),
+      display,
+      aside: true,
+    });
+  }
+  const budgetBalance = normalized.spendable
+    ? normalized.spendable.budget
+    : normalized.balance;
+  const afterReset = normalized.spendable
+    ? normalized.spendable.budgetAfterReset
+    : null;
+  let budgetDisplay = t(lang, "usageBudgetDisplay", {
+    balance: formatCredits(budgetBalance),
+  });
   if (afterReset !== null && afterReset > budgetBalance) {
-    budgetDisplay += t(lang, "usageBudgetReset", { more: formatCredits(afterReset - budgetBalance) });
+    budgetDisplay += t(lang, "usageBudgetReset", {
+      more: formatCredits(afterReset - budgetBalance),
+    });
   }
   usage.windows.push({
     name: t(lang, "usageBudgetName"),

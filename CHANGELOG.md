@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.2.0 - 2026-12-28
+
+### Added
+
+- Ad layer so free-tier models draw from the Clixad daily ad-funded free pool before credits: reads
+  `GET /v1/account/settings` consent (`ad_context`, `ad_network`, `free_use.allowed`), sends
+  `X-Clixad-Ad-Surface: terminal` when active, requests `POST /v1/sponsor/direct?gravity=2` once per
+  user turn (30 second throttle, 60 second dedupe) with redacted prompt context and a conversation
+  id, fires the Gravity impression pixel, and reports `/v1/sponsor/direct/impression` and
+  `/v1/sponsor/direct/views` when the response finishes.
+- `chat.headers` hook forwards the Magpie session id as `x-clixad-conversation`; the loader removes
+  it before forwarding to Clixad.
+- `ads` plugin option (default `true`) to disable the ad layer and keep `X-Clixad-Ad-Surface: none`.
+- Usage card: active `Free today (ad-supported)` window, `Sponsored` aside with the last card, and
+  `Clixad free tier (ad-supported)` plan; free models tagged `free today` or `free used up` with
+  ad-funded descriptions.
+- Fallback to the `none` surface when consent is off, settings are unavailable, `ads` is false or
+  sponsor direct returns 404.
+- NOTICE, README and LICENSE-APACHE now attribute the ad-context redaction rules adapted from the
+  Clixad CLI under the Apache License 2.0.
+
+### Changed
+
+- Loader sends `X-Clixad-Ad-Surface: terminal` when consent is on and `none` otherwise; the usage
+  cache was removed in favor of the surface-aware wallet cache.
+- Sign-in labels, action confirmation and paywall hint mention the ad-funded free pool.
+- Fake-gateway E2E expanded from 24 to 31 checks covering the ad protocol, consent off, `ads: false`,
+  sponsor direct 404 fallback and header invariants.
+
 ## 0.1.0 - 2026-12-25
 
 ### Added
